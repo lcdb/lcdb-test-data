@@ -12,20 +12,27 @@ shell.prefix('sleep 2; source activate lcdb-test-data; ')
 VDB_CONFIG_PRELUDE = 'export VDB_CONFIG=/usr/local/apps/ncbi/config/biowulf.kfg'
 
 rnaseq_accessions = {
-    'sample1': 'SRR948304',
-    'sample2': 'SRR948305',
-    'sample3': 'SRR948306',
-    'sample4': 'SRR948307',
+    'sample1': 'SRR19520472',
+    'sample2': 'SRR19520471',
+    'sample3': 'SRR19520470',
+    'sample4': 'SRR19520475',
+    'sample5': 'SRR19520474',
+    'sample6': 'SRR19520473',
 }
 
 chipseq_accessions = {
-    'input_1': 'SRR504958',
-    'input_2': 'SRR504959',
-    'input_3': 'SRR504954',
-    'ip_1': 'SRR504955',
-    'ip_2': 'SRR504956',
-    'ip_3': 'SRR504946',
-    'ip_4': 'SRR504948',
+    'ip_1': 'SRR19452849',
+    'ip_2': 'SRR19452848',
+    'ip_3': 'SRR19452847',
+    'ip_4': 'SRR19452855',
+    'ip_5': 'SRR19452854',
+    'ip_6': 'SRR19452853',
+    'input_1': 'SRR19452846',
+    'input_2': 'SRR19452845',
+    'input_3': 'SRR19452844',
+    'input_4': 'SRR19452852',
+    'input_5': 'SRR19452851',
+    'input_6': 'SRR19452850',
 }
 
 mapped_n_config = dict(small=2000000, tiny=10000)
