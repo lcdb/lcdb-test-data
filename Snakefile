@@ -36,9 +36,12 @@ chipseq_accessions = {
     'input_6': 'SRR19452850',
 }
 
-mapped_n_config = dict(small=2000000, tiny=10000)
-unmapped_n_config = dict(small=1000, tiny=100)
-multimapped_n_config = dict(small=5000, tiny=500)
+rnaseq_mapped_n_config = dict(small=250000, tiny=10000)
+rnaseq_unmapped_n_config = dict(small=1000, tiny=100)
+chipseq_mapped_n_config = dict(small=150000, tiny=10000)
+chipseq_multimapped_n_config = dict(small=15000, tiny=500)
+chipseq_unmapped_n_config = dict(small=1000, tiny=100)
+
 
 def download_ena_pair(accession, outputs):
     """
@@ -458,9 +461,8 @@ rule rnaseq_small_fastq:
         runtime=240,
         disk_mb=20480,
     run:
-        mapped_n = mapped_n_config[wildcards.size]
-        unmapped_n = unmapped_n_config[wildcards.size]
-
+        mapped_n = rnaseq_mapped_n_config[wildcards.size]
+        unmapped_n = rnaseq_unmapped_n_config[wildcards.size]
         shell(
             'samtools view -h -L {input.limits} {input.bam} '
             ' | samtools view -f 3 - '
