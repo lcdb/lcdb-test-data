@@ -98,7 +98,8 @@ rule all:
 # ----------------------------------------------------------------------------
 # Create a BED file that will be used to subset GTF and FASTA files
 rule limits:
-    output: 'LIMIT.bed'
+    output:
+        "LIMIT.bed",
     resources:
         mem_mb=512,
         runtime=5,
@@ -110,19 +111,20 @@ rule limits:
 # ----------------------------------------------------------------------------
 # Download FlyBase GTF
 rule prep_gtf:
-    output: 'annotation/dm6.full.gtf'
+    output:
+        "annotation/dm6.full.gtf",
     resources:
         mem_mb=8192,
         runtime=120,
     shell:
-        'wget --no-clobber -q '
-        '-O- '
         'ftp://ftp.flybase.net/genomes/Drosophila_melanogaster/dmel_r6.11_FB2016_03/gtf/dmel-all-r6.11.gtf.gz > tmp.gtf.gz '
-        '&& zcat tmp.gtf.gz '
-        '| bedtools sort -i stdin '
-        '| grep exon '
+        "wget --no-clobber -q "
+        "-O- "
+        "&& zcat tmp.gtf.gz "
+        "| bedtools sort -i stdin "
+        "| grep exon "
         """| awk '{{print "chr"$0}}'  > {output} """
-        '&& rm tmp.gtf.gz '
+        "&& rm tmp.gtf.gz "
 
 
 # ----------------------------------------------------------------------------
@@ -130,99 +132,112 @@ rule prep_gtf:
 rule prep_small_gtf:
     input:
         gtf=rules.prep_gtf.output,
-        limit=rules.limits.output
-    output: 'annotation/dm6.small.gtf'
+        limit=rules.limits.output,
+    output:
+        "annotation/dm6.small.gtf",
     resources:
         mem_mb=2048,
         runtime=30,
     shell:
-        'bedtools intersect -a {input.gtf} -b {input.limit} > {output} '
+        "bedtools intersect -a {input.gtf} -b {input.limit} > {output} "
 
 
 # ----------------------------------------------------------------------------
 # Download Flybase transcriptome FASTA
 rule prep_transcriptome:
-    input: rules.prep_gtf.output
-    output: 'seq/dm6.full.transcriptome.fa'
+    input:
+        rules.prep_gtf.output,
+    output:
+        "seq/dm6.full.transcriptome.fa",
     resources:
         mem_mb=2048,
         runtime=120,
     shell:
-        'wget --no-clobber -q '
-        '-O- '
         'ftp://ftp.flybase.net/genomes/Drosophila_melanogaster/dmel_r6.11_FB2016_03/fasta/dmel-all-transcript-r6.11.fasta.gz '
-        '| gzip -d -c > {output} '
+        "wget --no-clobber -q "
+        "-O- "
+        "| gzip -d -c > {output} "
+
 
 # ----------------------------------------------------------------------------
 # Subset transcriptome based on transcript IDs retained in the subsetted GTF
 rule prep_small_transcriptome:
     input:
         gtf=rules.prep_small_gtf.output,
-        fasta=rules.prep_transcriptome.output
-    output: 'seq/dm6.small.transcriptome.fa'
+        fasta=rules.prep_transcriptome.output,
+    output:
+        "seq/dm6.small.transcriptome.fa",
     resources:
         mem_mb=4096,
         runtime=60,
     run:
         from Bio import SeqIO
         import gffutils
+
         features = gffutils.iterators.DataIterator(str(input.gtf))
-        keep = set([i.attributes['transcript_id'][0] for i in features])
-        parser = SeqIO.parse(str(input.fasta), 'fasta')
+        keep = set([i.attributes["transcript_id"][0] for i in features])
+        parser = SeqIO.parse(str(input.fasta), "fasta")
         recs = []
         for rec in parser:
             if rec.name in keep:
                 recs.append(rec)
-        with open(output[0], 'w') as fout:
-            SeqIO.write(recs, fout, 'fasta')
+        with open(output[0], "w") as fout:
+            SeqIO.write(recs, fout, "fasta")
+
 
 # ----------------------------------------------------------------------------
 # Convert small GTF to refflat
 rule gtftorefflat:
-    input: rules.prep_small_gtf.output
-    output: 'annotation/dm6.small.refflat'
+    input:
+        rules.prep_small_gtf.output,
+    output:
+        "annotation/dm6.small.refflat",
     resources:
         mem_mb=2048,
         runtime=30,
     shell:
-        'gtfToGenePred {input} {output}.tmp '
-        '&& paste <(cut -f1 {output}.tmp) {output}.tmp > {output} '
-        '&& rm {output}.tmp'
+        "gtfToGenePred {input} {output}.tmp "
+        "&& paste <(cut -f1 {output}.tmp) {output}.tmp > {output} "
+        "&& rm {output}.tmp"
 
 
 # ----------------------------------------------------------------------------
 # Download full fasta
 rule prep_fasta:
-    input: rules.limits.output
-    output: 'seq/dm6.full.fa'
+    input:
+        rules.limits.output,
+    output:
+        "seq/dm6.full.fa",
     resources:
         mem_mb=2048,
         runtime=120,
     shell:
-        'wget --no-clobber -q '
         '-O- ftp://ftp.flybase.net/genomes/Drosophila_melanogaster/dmel_r6.11_FB2016_03/fasta/dmel-all-chromosome-r6.11.fasta.gz '
-        '| gunzip -c '
+        "wget --no-clobber -q "
+        "| gunzip -c "
         '| sed "s/>/>chr/g" > {output} '
+
 
 # ----------------------------------------------------------------------------
 # Subset genome fasta
 rule prep_small_fasta:
     input:
         fasta=rules.prep_fasta.output,
-        limits=rules.limits.output
-    output: 'seq/dm6.small.fa'
+        limits=rules.limits.output,
+    output:
+        "seq/dm6.small.fa",
     resources:
         mem_mb=2048,
         runtime=30,
     shell:
-        'bedtools getfasta -fi {input.fasta} -bed {input.limits} | '
-        '''awk -F ":" '/^>/{{print $1; next}}{{print}}' > {output} '''
+        "bedtools getfasta -fi {input.fasta} -bed {input.limits} | "
+        """awk -F ":" '/^>/{{print $1; next}}{{print}}' > {output} """
 
 
 rule download_rnaseq_fastqs:
     output:
-        fastq_R1='rnaseq_samples/{sample}/{sample}.full_R1.fastq.gz',
-        fastq_R2='rnaseq_samples/{sample}/{sample}.full_R2.fastq.gz'
+        fastq_R1="rnaseq_samples/{sample}/{sample}.full_R1.fastq.gz",
+        fastq_R2="rnaseq_samples/{sample}/{sample}.full_R2.fastq.gz",
     resources:
         mem_mb=1024,
         runtime=240,
@@ -232,7 +247,8 @@ rule download_rnaseq_fastqs:
 
 rule download_chipseq_fastqs:
     output:
-        fastq_R1='chipseq_samples/{sample}/{sample}.full_R1.fastq.gz',
+        fastq_R1="chipseq_samples/{sample}/{sample}.full_R1.fastq.gz",
+        fastq_R2="chipseq_samples/{sample}/{sample}.full_R2.fastq.gz",
     resources:
         mem_mb=1024,
         runtime=240,
@@ -243,33 +259,48 @@ rule download_chipseq_fastqs:
 rule download_all_fastqs:
     input:
         expand('chipseq_samples/{sample}/{sample}.full_R1.fastq.gz', sample=chipseq_accessions.keys()),
-        expand('rnaseq_samples/{sample}/{sample}.full_R{n}.fastq.gz', sample=rnaseq_accessions.keys(), n=[1,2]),
+        expand(
+            "rnaseq_samples/{sample}/{sample}.full_R{n}.fastq.gz",
+            sample=rnaseq_accessions.keys(),
+            n=[1, 2],
+        ),
+
 
 # ----------------------------------------------------------------------------
 # HISAT2 index
 rule hisat_index:
-    input: rules.prep_fasta.output
-    output: expand('seq/dm6.full.{n}.ht2', n=range(1,8))
-    params: index='seq/dm6.full'
-    log: 'seq/dm6.small.ht2.log'
+    input:
+        rules.prep_fasta.output,
+    output:
+        expand("seq/dm6.full.{n}.ht2", n=range(1, 8)),
+    log:
+        "seq/dm6.small.ht2.log",
     resources:
         mem_mb=32768,
         runtime=240,
+    params:
+        index="seq/dm6.full",
     shell:
-        'hisat2-build {input} {params.index} &> {log}'
+        "hisat2-build {input} {params.index} &> {log}"
+
 
 # ----------------------------------------------------------------------------
 # Bowtie2 index
 rule bowtie2_index:
-    input: rules.prep_fasta.output
-    output: expand('seq/dm6.full.{n}.bt2', n=range(1,2))
-    params: index='seq/dm6.full'
-    log: 'seq/dm6.small.bt2.log'
+    input:
+        rules.prep_fasta.output,
+    output:
+        expand("seq/dm6.full.{n}.bt2", n=range(1, 2)),
+    log:
+        "seq/dm6.small.bt2.log",
     resources:
         mem_mb=32768,
         runtime=240,
+    params:
+        index="seq/dm6.full",
     shell:
-        'bowtie2-build {input} {params.index} &> {log}'
+        "bowtie2-build {input} {params.index} &> {log}"
+
 
 # ----------------------------------------------------------------------------
 # HISAT2 align.
@@ -278,64 +309,67 @@ rule bowtie2_index:
 # (simplifies the snakefile)
 rule hisat_align:
     input:
-        index=expand('seq/dm6.full.{n}.ht2', n=range(1,8)),
-        fastq_R1='rnaseq_samples/{sample}/{sample}.{size}_R1.fastq.gz',
-        fastq_R2='rnaseq_samples/{sample}/{sample}.{size}_R2.fastq.gz'
+        index=expand("seq/dm6.full.{n}.ht2", n=range(1, 8)),
+        fastq_R1="rnaseq_samples/{sample}/{sample}.{size}_R1.fastq.gz",
+        fastq_R2="rnaseq_samples/{sample}/{sample}.{size}_R2.fastq.gz",
     output:
-        paired=temporary('rnaseq_samples/{sample}/{sample}.{size}.paired.sam'),
-        single=temporary('rnaseq_samples/{sample}/{sample}.{size}.single.sam'),
-    params: index='seq/dm6.full'
+        paired="rnaseq_samples/{sample}/{sample}.{size}.paired.sam",
+        single="rnaseq_samples/{sample}/{sample}.{size}.single.sam",
     threads: 8
     resources:
         mem_mb=32768,
-        runtime=lambda wc: 480 if wc.size == 'full' else 60,
+        runtime=lambda wc: 480 if wc.size == "full" else 60,
+    params:
+        index="seq/dm6.full",
     run:
         shell(
-            'hisat2 '
-            '-x {params.index} '
-            '-1 {input.fastq_R1} '
-            '-2 {input.fastq_R2} '
-            '-p {threads} '
-            '-S {output.paired}'
+            "hisat2 "
+            "-x {params.index} "
+            "-1 {input.fastq_R1} "
+            "-2 {input.fastq_R2} "
+            "-p {threads} "
+            "-S {output.paired}"
         )
         shell(
-            'hisat2 '
-            '-x {params.index} '
-            '-U {input.fastq_R1} '
-            '-p {threads} '
-            '-S {output.single}'
+            "hisat2 "
+            "-x {params.index} "
+            "-U {input.fastq_R1} "
+            "-p {threads} "
+            "-S {output.single}"
         )
+
 
 # ------------------------------------------------------------------------------
 # HISAT2 outputs SAM but most tools use BAM
 rule rnaseq_bam:
     input:
         paired=rules.hisat_align.output.paired,
-        single=rules.hisat_align.output.single
+        single=rules.hisat_align.output.single,
     output:
-        paired=temporary('rnaseq_samples/{sample}/{sample}.{size}.paired.bam'),
-        single=temporary('rnaseq_samples/{sample}/{sample}.{size}.single.bam')
+        paired="rnaseq_samples/{sample}/{sample}.{size}.paired.bam",
+        single="rnaseq_samples/{sample}/{sample}.{size}.single.bam",
     resources:
         mem_mb=4096,
-        runtime=lambda wc: 240 if wc.size == 'full' else 30,
+        runtime=lambda wc: 240 if wc.size == "full" else 30,
     run:
-        shell('samtools view -Sb {input.paired} > {output.paired}')
-        shell('samtools view -Sb {input.single} > {output.single}')
+        shell("samtools view -Sb {input.paired} > {output.paired}")
+        shell("samtools view -Sb {input.single} > {output.single}")
+
 
 rule rnaseq_sortbam:
     input:
         paired=rules.rnaseq_bam.output.paired,
         single=rules.rnaseq_bam.output.single,
     output:
-        paired='rnaseq_samples/{sample}/{sample}.{size}.paired.sorted.bam',
-        single='rnaseq_samples/{sample}/{sample}.{size}.single.sorted.bam'
+        paired="rnaseq_samples/{sample}/{sample}.{size}.paired.sorted.bam",
+        single="rnaseq_samples/{sample}/{sample}.{size}.single.sorted.bam",
     resources:
         mem_mb=8192,
-        runtime=lambda wc: 240 if wc.size == 'full' else 30,
-        disk_mb=lambda wc: 51200 if wc.size == 'full' else 2048,
+        runtime=lambda wc: 240 if wc.size == "full" else 30,
+        disk_mb=lambda wc: 51200 if wc.size == "full" else 2048,
     shell:
-        'samtools sort -m 4G {input.paired} > {output.paired} '
-        '&& samtools sort {input.single} > {output.single} '
+        'samtools sort -m 4G -T "$TMPDIR/paired" {input.paired} > {output.paired} '
+        '&& samtools sort -m 4G -T "$TMPDIR/single" {input.single} > {output.single} '
 
 
 # ----------------------------------------------------------------------------
@@ -343,22 +377,24 @@ rule rnaseq_sortbam:
 #
 rule bowtie2_align:
     input:
-        index=expand('seq/dm6.full.{n}.bt2', n=range(1,2)),
-        fastq_R1='chipseq_samples/{sample}/{sample}.{size}_R1.fastq.gz'
+        index=expand("seq/dm6.full.{n}.bt2", n=range(1, 2)),
+        fastq_R1="chipseq_samples/{sample}/{sample}.{size}_R1.fastq.gz",
     output:
         single=temporary('chipseq_samples/{sample}/{sample}.{size}.single.sam'),
     params: index='seq/dm6.full'
     threads: 8
     resources:
         mem_mb=32768,
-        runtime=lambda wc: 240 if wc.size == 'full' else 60,
+        runtime=lambda wc: 240 if wc.size == "full" else 60,
+    params:
+        index="seq/dm6.full",
     run:
         shell(
-            'bowtie2 '
-            '-x {params.index} '
-            '-U {input.fastq_R1} '
-            '-p {threads} '
-            '-S {output.single}'
+            "bowtie2 "
+            "-x {params.index} "
+            "-U {input.fastq_R1} "
+            "-p {threads} "
+            "-S {output.single}"
         )
 
 
@@ -366,24 +402,25 @@ rule bowtie2_align:
 # Bowtie2 outputs SAM but most tools use BAM
 rule chipseq_bam:
     input:
-        single=rules.bowtie2_align.output.single
+        single=rules.bowtie2_align.output.single,
     output:
-        single=temporary('chipseq_samples/{sample}/{sample}.{size}.single.bam')
+        single="chipseq_samples/{sample}/{sample}.{size}.single.bam",
     resources:
         mem_mb=4096,
-        runtime=lambda wc: 240 if wc.size == 'full' else 30,
+        runtime=lambda wc: 240 if wc.size == "full" else 30,
     run:
-        shell('samtools view -Sb {input.single} > {output.single}')
+        shell("samtools view -Sb {input.single} > {output.single}")
+
 
 rule chipseq_sortbam:
     input:
         single=rules.chipseq_bam.output.single,
     output:
-        single='chipseq_samples/{sample}/{sample}.{size}.single.sorted.bam'
+        single="chipseq_samples/{sample}/{sample}.{size}.single.sorted.bam",
     resources:
         mem_mb=8192,
-        runtime=lambda wc: 240 if wc.size == 'full' else 30,
-        disk_mb=lambda wc: 51200 if wc.size == 'full' else 2048,
+        runtime=lambda wc: 240 if wc.size == "full" else 30,
+        disk_mb=lambda wc: 51200 if wc.size == "full" else 2048,
     shell:
         'samtools sort {input.single} > {output.single} '
 
@@ -407,15 +444,15 @@ rule chipseq_sortbam:
 
 rule rnaseq_small_fastq:
     input:
-        bam='rnaseq_samples/{sample}/{sample}.full.paired.sorted.bam',
+        bam="rnaseq_samples/{sample}/{sample}.full.paired.sorted.bam",
         full_fastq_R1=rules.download_rnaseq_fastqs.output.fastq_R1,
         full_fastq_R2=rules.download_rnaseq_fastqs.output.fastq_R2,
-        limits=rules.limits.output
+        limits=rules.limits.output,
     output:
-        mapped_names='rnaseq_samples/{sample}/{sample}.{size}.names.mapped.lst',
-        unmapped_names='rnaseq_samples/{sample}/{sample}.{size}.names.unmapped.lst',
-        R1='rnaseq_samples/{sample}/{sample}.{size}_R1.fastq',
-        R2='rnaseq_samples/{sample}/{sample}.{size}_R2.fastq'
+        mapped_names="rnaseq_samples/{sample}/{sample}.{size}.names.mapped.lst",
+        unmapped_names="rnaseq_samples/{sample}/{sample}.{size}.names.unmapped.lst",
+        R1="rnaseq_samples/{sample}/{sample}.{size}_R1.fastq",
+        R2="rnaseq_samples/{sample}/{sample}.{size}_R2.fastq",
     resources:
         mem_mb=8192,
         runtime=240,
@@ -438,33 +475,34 @@ rule rnaseq_small_fastq:
             ' | sort -u '
             ' | head -n {unmapped_n} > {output.unmapped_names} '
         )
-
         shell(
-            'seqtk subseq {input.full_fastq_R1} {output.mapped_names} '
-            '> {output.R1}')
-
+            "seqtk subseq {input.full_fastq_R1} {output.mapped_names} "
+            "> {output.R1}"
+        )
         shell(
-            'seqtk subseq {input.full_fastq_R1} {output.unmapped_names} '
-            '>> {output.R1}')
-
+            "seqtk subseq {input.full_fastq_R1} {output.unmapped_names} "
+            ">> {output.R1}"
+        )
         shell(
-            'seqtk subseq {input.full_fastq_R2} {output.mapped_names} '
-            '> {output.R2}')
-
+            "seqtk subseq {input.full_fastq_R2} {output.mapped_names} "
+            "> {output.R2}"
+        )
         shell(
-            'seqtk subseq {input.full_fastq_R2} {output.unmapped_names} '
-            '>> {output.R2}')
+            "seqtk subseq {input.full_fastq_R2} {output.unmapped_names} "
+            ">> {output.R2}"
+        )
+
 
 rule chipseq_small_fastq:
     input:
-        bam='chipseq_samples/{sample}/{sample}.full.single.sorted.bam',
+        bam="chipseq_samples/{sample}/{sample}.full.paired.sorted.bam",
         full_fastq_R1=rules.download_chipseq_fastqs.output.fastq_R1,
-        limits=rules.limits.output
+        limits=rules.limits.output,
     output:
-        uniquely_mapped_names='chipseq_samples/{sample}/{sample}.{size}.names.mapped.lst',
-        multi_mapped_names='chipseq_samples/{sample}/{sample}.{size}.names.multi.lst',
-        unmapped_names='chipseq_samples/{sample}/{sample}.{size}.names.unmapped.lst',
-        R1='chipseq_samples/{sample}/{sample}.{size}_R1.fastq',
+        uniquely_mapped_names="chipseq_samples/{sample}/{sample}.{size}.names.mapped.lst",
+        multi_mapped_names="chipseq_samples/{sample}/{sample}.{size}.names.multi.lst",
+        unmapped_names="chipseq_samples/{sample}/{sample}.{size}.names.unmapped.lst",
+        R1="chipseq_samples/{sample}/{sample}.{size}_R1.fastq",
     resources:
         mem_mb=8192,
         runtime=240,
@@ -527,23 +565,25 @@ rule chipseq_small_fastq:
 
 rule gzipped_fastq:
     input:
-        '{assay}_samples/{sample}/{sample}.{size}_R{N}.fastq'
-    wildcard_constraints:
-        size='small|tiny'
+        "{assay}_samples/{sample}/{sample}.{size}_R{N}.fastq",
     output:
-        '{assay}_samples/{sample}/{sample}.{size}_R{N}.fastq.gz'
+        "{assay}_samples/{sample}/{sample}.{size}_R{N}.fastq.gz",
+    wildcard_constraints:
+        size="small|tiny",
     resources:
         mem_mb=1024,
         runtime=30,
     shell:
-        'gzip {input}'
+        "gzip {input}"
+
 
 rule gzipped_gtf:
     input:
-        rules.prep_small_gtf.input.gtf
-    output: 'annotation/dm6.small.gtf.gz'
+        rules.prep_small_gtf.input.gtf,
+    output:
+        "annotation/dm6.small.gtf.gz",
     resources:
         mem_mb=1024,
         runtime=30,
     shell:
-        'gzip {input}'
+        "gzip {input}"
