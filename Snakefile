@@ -120,9 +120,9 @@ rule prep_gtf:
         mem_mb=8192,
         runtime=120,
     shell:
-        'ftp://ftp.flybase.net/genomes/Drosophila_melanogaster/dmel_r6.11_FB2016_03/gtf/dmel-all-r6.11.gtf.gz > tmp.gtf.gz '
         "wget --no-clobber -q "
         "-O- "
+        "https://s3ftp.flybase.org/releases/FB2016_03/dmel_r6.11/gtf/dmel-all-r6.11.gtf.gz > tmp.gtf.gz "
         "&& zcat tmp.gtf.gz "
         "| bedtools sort -i stdin "
         "| grep exon "
@@ -156,9 +156,9 @@ rule prep_transcriptome:
         mem_mb=2048,
         runtime=120,
     shell:
-        'ftp://ftp.flybase.net/genomes/Drosophila_melanogaster/dmel_r6.11_FB2016_03/fasta/dmel-all-transcript-r6.11.fasta.gz '
         "wget --no-clobber -q "
         "-O- "
+        "https://s3ftp.flybase.org/releases/FB2016_03/dmel_r6.11/fasta/dmel-all-transcript-r6.11.fasta.gz "
         "| gzip -d -c > {output} "
 
 
@@ -215,8 +215,8 @@ rule prep_fasta:
         mem_mb=2048,
         runtime=120,
     shell:
-        '-O- ftp://ftp.flybase.net/genomes/Drosophila_melanogaster/dmel_r6.11_FB2016_03/fasta/dmel-all-chromosome-r6.11.fasta.gz '
         "wget --no-clobber -q "
+        "-O- https://s3ftp.flybase.org/releases/FB2016_03/dmel_r6.11/fasta/dmel-all-chromosome-r6.11.fasta.gz "
         "| gunzip -c "
         '| sed "s/>/>chr/g" > {output} '
 
