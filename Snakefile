@@ -10,11 +10,7 @@ from Bio.Seq import Seq
 from textwrap import dedent
 
 # required to avoid near-simultaneous timestamps that confuse snakemake
-shell.prefix('sleep 2; source activate lcdb-test-data; ')
-
-# This is required for running sratoolkit on biowulf; if you don't need it then
-# set to empty string
-VDB_CONFIG_PRELUDE = 'export VDB_CONFIG=/usr/local/apps/ncbi/config/biowulf.kfg'
+shell.prefix("sleep 2; ")
 
 rnaseq_accessions = {
     'sample1': 'SRR19520472',
@@ -43,6 +39,42 @@ chipseq_accessions = {
 mapped_n_config = dict(small=2000000, tiny=10000)
 unmapped_n_config = dict(small=1000, tiny=100)
 multimapped_n_config = dict(small=5000, tiny=500)
+
+def download_ena_pair(accession, outputs):
+    """
+    More straightforward than fastq-dump, and gets the gzipped file directly.
+
+    Assumes paired-end accessions.
+    """
+    query = urlencode(
+        dict(
+            accession=accession,
+            result="read_run",
+            fields="run_accession,fastq_ftp",
+            format="tsv",
+        )
+    )
+    with urlopen(
+        "https://www.ebi.ac.uk/ena/portal/api/filereport?" + query
+    ) as response:
+        rows = list(
+            csv.DictReader(response.read().decode().splitlines(), delimiter="\t")
+        )
+    if len(rows) != 1 or rows[0]["run_accession"] != accession:
+        raise ValueError("Expected one ENA run for " + accession)
+    urls = rows[0]["fastq_ftp"].split(";")
+    mates = []
+    for mate in (1, 2):
+        matches = [
+            url
+            for url in urls
+            if url.endswith("/{}_{}.fastq.gz".format(accession, mate))
+        ]
+        if len(matches) != 1:
+            raise ValueError("Expected paired FASTQs for " + accession)
+        mates.append("https://" + matches[0])
+    for url, destination in zip(mates, outputs):
+        urlretrieve(url, str(destination))
 
 
 n = range(1, 5)
@@ -195,10 +227,7 @@ rule download_rnaseq_fastqs:
         mem_mb=1024,
         runtime=240,
     run:
-        accession = rnaseq_accessions[wildcards.sample]
-        shell('{VDB_CONFIG_PRELUDE}; fastq-dump {accession} --split-files')
-        shell('gzip -c {accession}_1.fastq > {output.fastq_R1}')
-        shell('gzip -c {accession}_2.fastq > {output.fastq_R2}')
+        download_ena_pair(rnaseq_accessions[wildcards.sample], output)
 
 
 rule download_chipseq_fastqs:
@@ -208,9 +237,7 @@ rule download_chipseq_fastqs:
         mem_mb=1024,
         runtime=240,
     run:
-        accession = chipseq_accessions[wildcards.sample]
-        shell('{VDB_CONFIG_PRELUDE}; fastq-dump {accession}')
-        shell('gzip -c {accession}.fastq > {output.fastq_R1}')
+        download_ena_pair(chipseq_accessions[wildcards.sample], output)
 
 
 rule download_all_fastqs:
