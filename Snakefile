@@ -13,27 +13,27 @@ from textwrap import dedent
 shell.prefix("sleep 2; ")
 
 rnaseq_accessions = {
-    'sample1': 'SRR19520472',
-    'sample2': 'SRR19520471',
-    'sample3': 'SRR19520470',
-    'sample4': 'SRR19520475',
-    'sample5': 'SRR19520474',
-    'sample6': 'SRR19520473',
+    "sample1": "SRR19520472",
+    "sample2": "SRR19520471",
+    "sample3": "SRR19520470",
+    "sample4": "SRR19520475",
+    "sample5": "SRR19520474",
+    "sample6": "SRR19520473",
 }
 
 chipseq_accessions = {
-    'ip_1': 'SRR19452849',
-    'ip_2': 'SRR19452848',
-    'ip_3': 'SRR19452847',
-    'ip_4': 'SRR19452855',
-    'ip_5': 'SRR19452854',
-    'ip_6': 'SRR19452853',
-    'input_1': 'SRR19452846',
-    'input_2': 'SRR19452845',
-    'input_3': 'SRR19452844',
-    'input_4': 'SRR19452852',
-    'input_5': 'SRR19452851',
-    'input_6': 'SRR19452850',
+    "ip_1": "SRR19452849",
+    "ip_2": "SRR19452848",
+    "ip_3": "SRR19452847",
+    "ip_4": "SRR19452855",
+    "ip_5": "SRR19452854",
+    "ip_6": "SRR19452853",
+    "input_1": "SRR19452846",
+    "input_2": "SRR19452845",
+    "input_3": "SRR19452844",
+    "input_4": "SRR19452852",
+    "input_5": "SRR19452851",
+    "input_6": "SRR19452850",
 }
 
 rnaseq_mapped_n_config = dict(small=250000, tiny=10000)
@@ -108,7 +108,8 @@ rule limits:
         runtime=5,
     shell:
         'echo "chr2L	0	1000000	chr2L" > {output}; '
-        'echo "chr2R	0	1000000	chr2R" >> {output}'
+        'echo "chr2R	0	1000000	chr2R" >> {output}; '
+        'echo "chr3R	16300000	17300000	chr3R" >> {output}'
 
 
 # ----------------------------------------------------------------------------
