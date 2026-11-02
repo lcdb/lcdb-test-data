@@ -80,22 +80,44 @@ def download_ena_pair(accession, outputs):
         urlretrieve(url, str(destination))
 
 
-n = range(1, 5)
 rule all:
     input:
         expand(
-            'rnaseq_samples/sample{n}/sample{n}.{prefix}.{paired}.bam',
-            n=n, paired=['paired', 'single'], prefix=['full']
-        ) + [
-            'annotation/dm6.small.refflat',
-            'seq/dm6.small.fa',
-            'seq/dm6.small.transcriptome.fa',
-            'LIMIT.bed',
+            "rnaseq_samples/{sample}/{sample}.{prefix}.{paired}.bam",
+            sample=rnaseq_accessions.keys(),
+            paired=["paired", "single"],
+            prefix=["full"],
+        )
+        + [
+            "annotation/dm6.small.refflat",
+            "seq/dm6.small.fa",
+            "seq/dm6.small.transcriptome.fa",
+            "LIMIT.bed",
         ]
-        + expand('rnaseq_samples/sample{n}/sample{n}.{size}_R{N}.fastq.gz', n=n, N=[1,2], size=['small', 'tiny'])
-        + expand('rnaseq_samples/sample{n}/sample{n}.{size}.{r}.sorted.bam', size=['small', 'tiny'], n=n, r=['single', 'paired'])
-        + expand('chipseq_samples/{sample}/{sample}.{size}_R1.fastq.gz', size=['small', 'tiny'], sample=chipseq_accessions.keys())
-        + expand('chipseq_samples/{sample}/{sample}.{size}.single.sorted.bam', size=['small', 'tiny'], sample=chipseq_accessions.keys())
+        + expand(
+            "rnaseq_samples/{sample}/{sample}.{size}_R{N}.fastq.gz",
+            sample=rnaseq_accessions.keys(),
+            N=[1, 2],
+            size=["small", "tiny"],
+        )
+        + expand(
+            "rnaseq_samples/{sample}/{sample}.{size}.{r}.sorted.bam",
+            size=["small", "tiny"],
+            sample=rnaseq_accessions.keys(),
+            r=["single", "paired"],
+        )
+        + expand(
+            "chipseq_samples/{sample}/{sample}.{size}_R{N}.fastq.gz",
+            size=["small", "tiny"],
+            sample=chipseq_accessions.keys(),
+            N=[1, 2],
+        )
+        + expand(
+            "chipseq_samples/{sample}/{sample}.{size}.{r}.sorted.bam",
+            size=["small", "tiny"],
+            sample=chipseq_accessions.keys(),
+            r=["single", "paired"],
+        ),
 
 
 # ----------------------------------------------------------------------------
@@ -262,7 +284,11 @@ rule download_chipseq_fastqs:
 
 rule download_all_fastqs:
     input:
-        expand('chipseq_samples/{sample}/{sample}.full_R1.fastq.gz', sample=chipseq_accessions.keys()),
+        expand(
+            "chipseq_samples/{sample}/{sample}.full_R{n}.fastq.gz",
+            sample=chipseq_accessions.keys(),
+            n=[1, 2],
+        ),
         expand(
             "rnaseq_samples/{sample}/{sample}.full_R{n}.fastq.gz",
             sample=rnaseq_accessions.keys(),
@@ -383,9 +409,10 @@ rule bowtie2_align:
     input:
         index=expand("seq/dm6.full.{n}.bt2", n=range(1, 2)),
         fastq_R1="chipseq_samples/{sample}/{sample}.{size}_R1.fastq.gz",
+        fastq_R2="chipseq_samples/{sample}/{sample}.{size}_R2.fastq.gz",
     output:
-        single=temporary('chipseq_samples/{sample}/{sample}.{size}.single.sam'),
-    params: index='seq/dm6.full'
+        paired="chipseq_samples/{sample}/{sample}.{size}.paired.sam",
+        single="chipseq_samples/{sample}/{sample}.{size}.single.sam",
     threads: 8
     resources:
         mem_mb=32768,
@@ -393,6 +420,14 @@ rule bowtie2_align:
     params:
         index="seq/dm6.full",
     run:
+        shell(
+            "bowtie2 "
+            "-x {params.index} "
+            "-1 {input.fastq_R1} "
+            "-2 {input.fastq_R2} "
+            "-p {threads} "
+            "-S {output.paired}"
+        )
         shell(
             "bowtie2 "
             "-x {params.index} "
@@ -406,28 +441,33 @@ rule bowtie2_align:
 # Bowtie2 outputs SAM but most tools use BAM
 rule chipseq_bam:
     input:
+        paired=rules.bowtie2_align.output.paired,
         single=rules.bowtie2_align.output.single,
     output:
+        paired="chipseq_samples/{sample}/{sample}.{size}.paired.bam",
         single="chipseq_samples/{sample}/{sample}.{size}.single.bam",
     resources:
         mem_mb=4096,
         runtime=lambda wc: 240 if wc.size == "full" else 30,
     run:
+        shell("samtools view -Sb {input.paired} > {output.paired}")
         shell("samtools view -Sb {input.single} > {output.single}")
 
 
 rule chipseq_sortbam:
     input:
+        paired=rules.chipseq_bam.output.paired,
         single=rules.chipseq_bam.output.single,
     output:
+        paired="chipseq_samples/{sample}/{sample}.{size}.paired.sorted.bam",
         single="chipseq_samples/{sample}/{sample}.{size}.single.sorted.bam",
     resources:
         mem_mb=8192,
         runtime=lambda wc: 240 if wc.size == "full" else 30,
         disk_mb=lambda wc: 51200 if wc.size == "full" else 2048,
     shell:
-        'samtools sort {input.single} > {output.single} '
-
+        'samtools sort -m 4G -T "$TMPDIR/paired" {input.paired} > {output.paired} '
+        '&& samtools sort -m 4G -T "$TMPDIR/single" {input.single} > {output.single} '
 
 
 # Previous iterations tried to subset the BAM by the limits and then convert to
@@ -499,12 +539,14 @@ rule chipseq_small_fastq:
     input:
         bam="chipseq_samples/{sample}/{sample}.full.paired.sorted.bam",
         full_fastq_R1=rules.download_chipseq_fastqs.output.fastq_R1,
+        full_fastq_R2=rules.download_chipseq_fastqs.output.fastq_R2,
         limits=rules.limits.output,
     output:
         uniquely_mapped_names="chipseq_samples/{sample}/{sample}.{size}.names.mapped.lst",
         multi_mapped_names="chipseq_samples/{sample}/{sample}.{size}.names.multi.lst",
         unmapped_names="chipseq_samples/{sample}/{sample}.{size}.names.unmapped.lst",
         R1="chipseq_samples/{sample}/{sample}.{size}_R1.fastq",
+        R2="chipseq_samples/{sample}/{sample}.{size}_R2.fastq",
     resources:
         mem_mb=8192,
         runtime=240,
