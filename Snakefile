@@ -464,18 +464,17 @@ rule rnaseq_small_fastq:
         mapped_n = rnaseq_mapped_n_config[wildcards.size]
         unmapped_n = rnaseq_unmapped_n_config[wildcards.size]
         shell(
-            'samtools view -h -L {input.limits} {input.bam} '
-            ' | samtools view -f 3 - '
-            ' | cut -f1 '
-            ' | sort -u '
-            ' | head -n {mapped_n} > {output.mapped_names} '
+            "samtools view -h -L {input.limits} {input.bam} "
+            " | samtools view -f 3 - "
+            " | cut -f1 "
+            ' | sort -S 2G -T "$TMPDIR" -u '
+            " | head -n {mapped_n} > {output.mapped_names} "
         )
-
         shell(
-            'samtools view -f 4 {input.bam} '
-            ' | cut -f1 '
-            ' | sort -u '
-            ' | head -n {unmapped_n} > {output.unmapped_names} '
+            "samtools view -f 4 {input.bam} "
+            " | cut -f1 "
+            ' | sort -S 2G -T "$TMPDIR" -u '
+            " | head -n {unmapped_n} > {output.unmapped_names} "
         )
         shell(
             "seqtk subseq {input.full_fastq_R1} {output.mapped_names} "
