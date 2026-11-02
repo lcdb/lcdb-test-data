@@ -1,3 +1,8 @@
+import csv
+import itertools
+import tempfile
+from urllib.parse import urlencode
+from urllib.request import urlopen, urlretrieve
 import gzip
 import os
 from Bio import SeqIO

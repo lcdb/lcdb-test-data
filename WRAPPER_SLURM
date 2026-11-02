@@ -1,35 +1,33 @@
 #!/bin/bash
 #SBATCH --job-name="lcdb-test-data"
 #SBATCH --partition="norm"
-#SBATCH --time=24:00:00
+#SBATCH --time=72:00:00
+#SBATCH --gres=lscratch:5
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=8g
 
-SNAKEFILE=$1
+set -euo pipefail
+
+# make logdir
+if [[ ! -e logs ]]; then mkdir -p logs; fi
 
 
-# Run snakemake
-(source activate lcdb-test-data; \
+# Use Snakemake's environment default so an explicit --profile takes precedence.
+export SNAKEMAKE_PROFILE="${LCDBWF_SNAKEMAKE_PROFILE_V8:-${LCDBWF_SNAKEMAKE_PROFILE:-${SNAKEMAKE_PROFILE:-biowulf}}}"
+
+# Timestamped log file
+LOGFILE="Snakefile_$(date +"%Y-%m-%d_%H%M").log"
+
+# If LCDBWF_SNAKEMAKE_HOOK points to a script, then run it before exiting this
+# wrapper. E.g., if you need to fix permissions or export data.
+if [ -n "${LCDBWF_SNAKEMAKE_HOOK:-}" ] && [ -x "$LCDBWF_SNAKEMAKE_HOOK" ]; then
+    trap '"$LCDBWF_SNAKEMAKE_HOOK" "$PWD" >> "$LOGFILE" 2>&1' EXIT
+fi
+
+(
     time snakemake \
-    -p \
-    -s $SNAKEFILE \
-    -k \
+    --printshellcmds \
+    --keep-going \
     --rerun-incomplete \
-    --jobname "s.{rulename}.{jobid}.sh" \
-    -j 999 \
-    --cluster-config config/clusterconfig.yaml \
-    --verbose \
-    --cluster 'sbatch {cluster.prefix} --cpus-per-task={threads} ' \
-    --use-conda \
-    --latency-wait=60 \
-    ${@:2} \
-    ) > "${SNAKEFILE}.log" 2>&1
-
-SNAKE_PID=$!
-
-finish(){
-    echo 'Stopping running snakemake job.'
-    kill -SIGINT $SNAKE_PID
-    exit 0
-}
-trap finish SIGTERM
-
-wait $SNAKE_PID
+    "$@"
+    ) > "$LOGFILE" 2>&1
