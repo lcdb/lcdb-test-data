@@ -11,23 +11,13 @@ set -euo pipefail
 # make logdir
 if [[ ! -e logs ]]; then mkdir -p logs; fi
 
-
-# Use Snakemake's environment default so an explicit --profile takes precedence.
-export SNAKEMAKE_PROFILE="${LCDBWF_SNAKEMAKE_PROFILE_V8:-${LCDBWF_SNAKEMAKE_PROFILE:-${SNAKEMAKE_PROFILE:-biowulf}}}"
-
 # Timestamped log file
 LOGFILE="Snakefile_$(date +"%Y-%m-%d_%H%M").log"
 
-# If LCDBWF_SNAKEMAKE_HOOK points to a script, then run it before exiting this
-# wrapper. E.g., if you need to fix permissions or export data.
-if [ -n "${LCDBWF_SNAKEMAKE_HOOK:-}" ] && [ -x "$LCDBWF_SNAKEMAKE_HOOK" ]; then
-    trap '"$LCDBWF_SNAKEMAKE_HOOK" "$PWD" >> "$LOGFILE" 2>&1' EXIT
-fi
-
 (
     time snakemake \
-    --printshellcmds \
-    --keep-going \
-    --rerun-incomplete \
-    "$@"
-    ) > "$LOGFILE" 2>&1
+        --printshellcmds \
+        --keep-going \
+        --rerun-incomplete \
+        "$@"
+) >"$LOGFILE" 2>&1
