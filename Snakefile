@@ -1,5 +1,4 @@
 import csv
-import itertools
 import tempfile
 from urllib.parse import urlencode
 from urllib.request import urlopen, urlretrieve
@@ -91,6 +90,7 @@ rule all:
         + [
             "annotation/dm6.small.refflat",
             "seq/dm6.small.fa",
+            "annotation/dm6.small.gtf.gz",
             "seq/dm6.small.transcriptome.fa",
             "LIMIT.bed",
         ]
@@ -504,6 +504,8 @@ rule rnaseq_small_fastq:
     run:
         mapped_n = rnaseq_mapped_n_config[wildcards.size]
         unmapped_n = rnaseq_unmapped_n_config[wildcards.size]
+
+        # Names of mapped reads (either end) falling within region
         shell(
             "samtools view -h -L {input.limits} {input.bam} "
             " | samtools view -f 3 - "
@@ -511,6 +513,8 @@ rule rnaseq_small_fastq:
             ' | sort -S 2G -T "$TMPDIR" -u '
             " | head -n {mapped_n} > {output.mapped_names} "
         )
+
+        # Names of unmapped reads
         shell(
             "samtools view -f 4 {input.bam} "
             " | cut -f1 "
@@ -536,6 +540,8 @@ rule rnaseq_small_fastq:
 
 
 rule chipseq_small_fastq:
+    # Select names from aligned reads then extract both FASTQ mates.
+    # The mate outside LIMIT.bed can be a multimapper.
     input:
         bam="chipseq_samples/{sample}/{sample}.full.paired.sorted.bam",
         full_fastq_R1=rules.download_chipseq_fastqs.output.fastq_R1,
@@ -552,59 +558,78 @@ rule chipseq_small_fastq:
         runtime=240,
         disk_mb=51200,
     run:
-        mapped_n = mapped_n_config[wildcards.size]
-        unmapped_n = unmapped_n_config[wildcards.size]
-        multi_n = multimapped_n_config[wildcards.size]
+        mapped_n = chipseq_mapped_n_config[wildcards.size]
+        multi_n = chipseq_multimapped_n_config[wildcards.size]
+        unmapped_n = chipseq_unmapped_n_config[wildcards.size]
 
-        # For "unique" and "multimapping" we need mutually exclusive sets of
-        # reads to avoid including reads twice, which will cause Picard tools
-        # to fail. So for unique, we require MAPQ > 20 and no XS:i tag, and for
-        # multimapping MAPQ < 20 plus an XS:i tag.
-        #
-        # Bowtie2 can report MAPQ > 20 but also include an XS:i tag, which
-        # effectively means "this read maps well enough to call uniquely mapped
-        # (MAPQ >20) but there's another read reported (with score XS:i). That
-        # other read has a worse MAPQ that's poor enough such that we do not
-        # consider this read a multimapper".
+        with tempfile.TemporaryDirectory(dir=resources.tmpdir) as work:
+            unique = os.path.join(work, "unique")
+            multi = os.path.join(work, "multi")
+            unmapped = os.path.join(work, "unmapped")
+            multi_only = os.path.join(work, "multi_only")
+            unmapped_only = os.path.join(work, "unmapped_only")
+
+            # Either end can qualify for these categories. We don't need to be
+            # exact, we're just trying to get reasonable test data.
+            #
+            # Names of unique reads in region
+            shell(
+                "samtools view -L {input.limits} -F 12 "  # both ends mapped (exclude unmapped and mate-unmapped)
+                "-e 'mapq > 20 && !exists([XS])' {input.bam} "  # XS tag would indicate alternative alignment
+                "| cut -f1 "
+                "| LC_ALL=C sort -S 1G -T {work} -u > {unique}"
+            )
+
+            # Names of multimappers
+            shell(
+                "samtools view -L {input.limits} -F 4 "  # consider individual ends
+                "-e 'mapq < 20 && exists([XS])' {input.bam} "
+                "| cut -f1 "
+                "| LC_ALL=C sort -S 1G -T {work} -u > {multi}"
+            )
+
+            # Names of unmapped
+            shell(
+                "samtools view -f 12 {input.bam} "
+                "| cut -f1 "
+                "| LC_ALL=C sort -S 1G -T {work} -u > {unmapped}"
+            )
+            # Prevent duplicate pairs: unique wins over multi, then unmapped.
+            shell("LC_ALL=C comm -23 {multi} {unique} > {multi_only}")
+            shell(
+                "LC_ALL=C comm -23 {unmapped} {unique} "
+                "| LC_ALL=C comm -23 - {multi} > {unmapped_only}"
+            )
+
+            # Now restrict to our configured "quota" of read categories
+            shell("head -n {mapped_n} {unique} > {output.uniquely_mapped_names}")
+            shell("head -n {multi_n} {multi_only} > {output.multi_mapped_names}")
+            shell("head -n {unmapped_n} {unmapped_only} > {output.unmapped_names}")
+
         shell(
-            'samtools view -h -L {input.limits} {input.bam} '
-            ' | samtools view -F 4 - '
-            ''' | awk -F "\t" '{{if ($5 > 20) print $0}}' '''
-            ' | grep -v "XS:i" '
-            ' | cut -f1 '
-            ' | sort -u '
-            ' | head -n {mapped_n} > {output.uniquely_mapped_names} '
+            "seqtk subseq {input.full_fastq_R1} {output.uniquely_mapped_names} "
+            "> {output.R1}"
         )
-
         shell(
-            'samtools view -h -L {input.limits} {input.bam} '
-            ' | samtools view -F 4 - '
-            ''' | awk -F "\t" '{{if ($5 < 20) print $0}}' '''
-            ' | grep "XS:i" '
-            ' | cut -f1 '
-            ' | sort -u '
-            ' | head -n {multi_n} > {output.multi_mapped_names} '
+            "seqtk subseq {input.full_fastq_R1} {output.multi_mapped_names} "
+            ">> {output.R1}"
         )
-
         shell(
-            ' samtools view -f 4 {input.bam} '
-            ' | cut -f1 '
-            ' | sort '
-            ' | uniq '
-            ' | head -n {unmapped_n} > {output.unmapped_names} '
+            "seqtk subseq {input.full_fastq_R1} {output.unmapped_names} "
+            ">> {output.R1}"
         )
-
         shell(
-            'seqtk subseq {input.full_fastq_R1} {output.uniquely_mapped_names} '
-            '> {output.R1} ')
-
+            "seqtk subseq {input.full_fastq_R2} {output.uniquely_mapped_names} "
+            "> {output.R2}"
+        )
         shell(
-            'seqtk subseq {input.full_fastq_R1} {output.multi_mapped_names} '
-            '>> {output.R1} ')
-
+            "seqtk subseq {input.full_fastq_R2} {output.multi_mapped_names} "
+            ">> {output.R2}"
+        )
         shell(
-            'seqtk subseq {input.full_fastq_R1} {output.unmapped_names} '
-            '>> {output.R1} ')
+            "seqtk subseq {input.full_fastq_R2} {output.unmapped_names} "
+            ">> {output.R2}"
+        )
 
 
 rule gzipped_fastq:
@@ -623,11 +648,11 @@ rule gzipped_fastq:
 
 rule gzipped_gtf:
     input:
-        rules.prep_small_gtf.input.gtf,
+        "{prefix}.gtf",
     output:
-        "annotation/dm6.small.gtf.gz",
+        "{prefix}.gtf.gz"
     resources:
         mem_mb=1024,
         runtime=30,
     shell:
-        "gzip {input}"
+        "gzip -c {input} > {output}"
