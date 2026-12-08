@@ -5,7 +5,6 @@ bowtie2
 samtools
 biopython
 gffutils
-pysam
 snakemake>=8
 snakemake-executor-plugin-cluster-generic
 seqtk
