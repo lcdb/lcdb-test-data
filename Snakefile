@@ -89,7 +89,7 @@ rule all:
         )
         + [
             "annotation/dm6.small.refflat",
-            "seq/dm6.small.fa",
+            "seq/dm6.small.fa.gz",
             "annotation/dm6.small.gtf.gz",
             "seq/dm6.small.transcriptome.fa",
             "LIMIT.bed",
@@ -157,15 +157,35 @@ rule prep_gtf:
 # Subset GTF based on limits
 rule prep_small_gtf:
     input:
-        gtf=rules.prep_gtf.output,
-        limit=rules.limits.output,
+        gtf=rules.prep_gtf.output[0],
+        limit=rules.limits.output[0],
     output:
         "annotation/dm6.small.gtf",
     resources:
         mem_mb=2048,
         runtime=30,
-    shell:
-        "bedtools intersect -a {input.gtf} -b {input.limit} > {output} "
+    run:
+        # LIMIT.bed has one interval per chromosome. Keep all the annotations
+        # in the region and subtract the zero-based interval start from both
+        # GTF coordinates. This way, the coordinates will match the trimmed
+        # fasta.
+        with open(input.limit) as bed:
+            intervals = {
+                fields[0]: (int(fields[1]), int(fields[2]))
+                for fields in (line.split() for line in bed)
+            }
+        with open(input.gtf) as fin, open(output[0], "w") as fout:
+            for line in fin:
+                if line.startswith("#"):
+                    continue
+                fields = line.rstrip("\n").split("\t")
+                if fields[0] not in intervals:
+                    continue
+                start, end = intervals[fields[0]]
+                left, right = int(fields[3]), int(fields[4])
+                if start < left <= right <= end:
+                    fields[3], fields[4] = str(left - start), str(right - start)
+                    fout.write("\t".join(fields) + "\n")
 
 
 # ----------------------------------------------------------------------------
@@ -186,29 +206,18 @@ rule prep_transcriptome:
 
 
 # ----------------------------------------------------------------------------
-# Subset transcriptome based on transcript IDs retained in the subsetted GTF
+# Extract transcriptome using the compact genome and shifted GTF
 rule prep_small_transcriptome:
     input:
         gtf=rules.prep_small_gtf.output,
-        fasta=rules.prep_transcriptome.output,
+        fasta="seq/dm6.small.fa",
     output:
         "seq/dm6.small.transcriptome.fa",
     resources:
         mem_mb=4096,
         runtime=60,
-    run:
-        from Bio import SeqIO
-        import gffutils
-
-        features = gffutils.iterators.DataIterator(str(input.gtf))
-        keep = set([i.attributes["transcript_id"][0] for i in features])
-        parser = SeqIO.parse(str(input.fasta), "fasta")
-        recs = []
-        for rec in parser:
-            if rec.name in keep:
-                recs.append(rec)
-        with open(output[0], "w") as fout:
-            SeqIO.write(recs, fout, "fasta")
+    shell:
+        "gffread {input.gtf} -g {input.fasta} -w {output}"
 
 
 # ----------------------------------------------------------------------------
@@ -248,16 +257,38 @@ rule prep_fasta:
 # Subset genome fasta
 rule prep_small_fasta:
     input:
-        fasta=rules.prep_fasta.output,
-        limits=rules.limits.output,
+        fasta=rules.prep_fasta.output[0],
+        limits=rules.limits.output[0],
     output:
         "seq/dm6.small.fa",
     resources:
         mem_mb=2048,
         runtime=30,
+    run:
+        with open(input.limits) as bed:
+            intervals = {
+                fields[0]: (int(fields[1]), int(fields[2]))
+                for fields in (line.split() for line in bed)
+            }
+        with open(output[0], "w") as fout:
+            for rec in SeqIO.parse(str(input.fasta), "fasta"):
+                if rec.id in intervals:
+                    start, end = intervals[rec.id]
+                    rec.seq = rec.seq[start:end]
+                    rec.description = ""
+                    SeqIO.write(rec, fout, "fasta")
+
+
+rule gzipped_small_fasta:
+    input:
+        "seq/dm6.small.fa",
+    output:
+        "seq/dm6.small.fa.gz",
+    resources:
+        mem_mb=512,
+        runtime=5,
     shell:
-        "bedtools getfasta -fi {input.fasta} -bed {input.limits} | "
-        """awk -F ":" '/^>/{{print $1; next}}{{print}}' > {output} """
+        "gzip -c {input} > {output}"
 
 
 rule download_rnaseq_fastqs:
@@ -300,16 +331,18 @@ rule download_all_fastqs:
 # HISAT2 index
 rule hisat_index:
     input:
-        rules.prep_fasta.output,
+        "seq/dm6.{reference}.fa",
     output:
-        expand("seq/dm6.full.{n}.ht2", n=range(1, 8)),
+        expand("seq/dm6.{{reference}}.{n}.ht2", n=range(1, 8)),
+    wildcard_constraints:
+        reference="full|small",
     log:
-        "seq/dm6.small.ht2.log",
+        "seq/dm6.{reference}.ht2.log",
     resources:
         mem_mb=32768,
         runtime=240,
     params:
-        index="seq/dm6.full",
+        index="seq/dm6.{reference}",
     shell:
         "hisat2-build {input} {params.index} &> {log}"
 
@@ -318,16 +351,18 @@ rule hisat_index:
 # Bowtie2 index
 rule bowtie2_index:
     input:
-        rules.prep_fasta.output,
+        "seq/dm6.{reference}.fa",
     output:
-        expand("seq/dm6.full.{n}.bt2", n=range(1, 2)),
+        expand("seq/dm6.{{reference}}.{n}.bt2", n=range(1, 2)),
+    wildcard_constraints:
+        reference="full|small",
     log:
-        "seq/dm6.small.bt2.log",
+        "seq/dm6.{reference}.bt2.log",
     resources:
         mem_mb=32768,
         runtime=240,
     params:
-        index="seq/dm6.full",
+        index="seq/dm6.{reference}",
     shell:
         "bowtie2-build {input} {params.index} &> {log}"
 
@@ -339,7 +374,11 @@ rule bowtie2_index:
 # (simplifies the snakefile)
 rule hisat_align:
     input:
-        index=expand("seq/dm6.full.{n}.ht2", n=range(1, 8)),
+        index=lambda wc: expand(
+            "seq/dm6.{reference}.{n}.ht2",
+            reference="full" if wc.size == "full" else "small",
+            n=range(1, 8),
+        ),
         fastq_R1="rnaseq_samples/{sample}/{sample}.{size}_R1.fastq.gz",
         fastq_R2="rnaseq_samples/{sample}/{sample}.{size}_R2.fastq.gz",
     output:
@@ -350,7 +389,7 @@ rule hisat_align:
         mem_mb=32768,
         runtime=lambda wc: 480 if wc.size == "full" else 60,
     params:
-        index="seq/dm6.full",
+        index=lambda wc: "seq/dm6.full" if wc.size == "full" else "seq/dm6.small",
     run:
         shell(
             "hisat2 "
@@ -407,7 +446,11 @@ rule rnaseq_sortbam:
 #
 rule bowtie2_align:
     input:
-        index=expand("seq/dm6.full.{n}.bt2", n=range(1, 2)),
+        index=lambda wc: expand(
+            "seq/dm6.{reference}.{n}.bt2",
+            reference="full" if wc.size == "full" else "small",
+            n=range(1, 2),
+        ),
         fastq_R1="chipseq_samples/{sample}/{sample}.{size}_R1.fastq.gz",
         fastq_R2="chipseq_samples/{sample}/{sample}.{size}_R2.fastq.gz",
     output:
@@ -418,7 +461,7 @@ rule bowtie2_align:
         mem_mb=32768,
         runtime=lambda wc: 240 if wc.size == "full" else 60,
     params:
-        index="seq/dm6.full",
+        index=lambda wc: "seq/dm6.full" if wc.size == "full" else "seq/dm6.small",
     run:
         shell(
             "bowtie2 "

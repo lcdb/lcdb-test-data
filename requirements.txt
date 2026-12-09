@@ -1,6 +1,7 @@
 bedtools
 ucsc-gtftogenepred
 hisat2
+gffread
 bowtie2
 samtools
 biopython

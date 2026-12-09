@@ -21,7 +21,8 @@ cat > .inc <<EOF
 + chipseq_samples/*/*small*fastq.gz
 + chipseq_samples/*/*tiny*fastq.gz
 + seq
-+ seq/*small*fa
++ seq/*small*fa.gz
++ seq/*small*transcriptome.fa
 + annotation
 + annotation/*small*
 - *
